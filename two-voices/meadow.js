@@ -726,6 +726,22 @@ function entry(message=''){
  const box=element('div',null,'entryBox');
  box.append(input,label,go,alert,address('Get a code or manage phones',serviceURL+'/#phones'));
  welcome('A gate for two','Use the one-time code for your character.',[box]);
+ const here=location.origin===serviceURL;
+ function unavailable(){
+  if(!box.isConnected)return;
+  $('mode').textContent='Connection unavailable';
+  if(box.querySelector('.alt'))return;
+  const alt=here?action('Retry connection',checkConnection,'secondary'):address('Try the direct connection',serviceURL+'/play');
+  alt.classList.add('alt');box.append(alt);
+ }
+ async function checkConnection(){
+  $('mode').textContent='Connecting…';
+  try{
+   const status=await phoneRequest('/ready',{},'');
+   if(box.isConnected&&status.ready){$('mode').textContent='Ready to pair';box.querySelector('.alt')?.remove()}
+  }catch{unavailable()}
+ }
+ checkConnection();
  input.onkeydown=e=>{if(e.key==='Enter'){e.preventDefault();link()}};
  async function link(){
   if(go.disabled)return;
@@ -744,7 +760,8 @@ function entry(message=''){
     try{result=await phoneRequest('/sync',{revision:-1},key)}catch{}
    }
    if(!result){
-    alert.textContent=e.status?e.message:'Could not connect. Check your connection and try again.';
+    alert.textContent=e.status?e.message:'Could not confirm the link. Check your connection before trying again.';
+    if(!e.status)unavailable();
     go.disabled=false;go.textContent='Join the meadow';return;
    }
   }
