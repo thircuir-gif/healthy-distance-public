@@ -429,8 +429,25 @@ const wishes = [
  {label:'Listen',ask:'Just listen, no advice?',yes:'I’m listening.',poem:'All ears. Even the potato.'},
  {label:'Space',ask:'I need some space. I’ll reach out.',poem:'There’s room here to be apart.'}
 ];
+const distanceLabels=['Hug','Dream','Call','Silly','Important','Grumpy'];
+const distanceLines=['I’d like a hug.','You can just dream of me…','I want to call you.','You can share stupid things you did…','Contact me only if it’s very important.','I need space. I’ll reach out when I’m ready.'];
+const mixNames=['Tender','Loved','Grateful','Proud','Playful','Hopeful','Longing','Lonely','Jealous','Shy','Flirty','Unsure','Hurt','Sad','Angry','Let down','Grumpy','Sorry','Worn out','Scared','Overwhelmed','Relieved','Peaceful','Numb'];
+const noteTitles=['A little truth','A desire','A frustration','A vulnerability','An appreciation','A repair'];
+function distanceLevel(s,i){
+ return s.paused[i]==='space'?5:s.paused[i]==='important'?4:s.distances?.[i]??null;
+}
+function isGrumpy(s,i){
+ const items=s.latest[i]?.mix;
+ return items?.length?items.includes('Grumpy'):s.moods[i]===4;
+}
+function canRing(s,i,e,sleepUntil){
+ if(!e||sleepUntil>Date.now()||s.paused[i]==='space'||isGrumpy(s,i))return false;
+ if(s.paused[i]==='important')return e.type==='urgent';
+ return true;
+}
 const urgentLine='Only if it’s very important, please.';
 const kindLine = e => {
+ if(e.type==='distance')return e.level===5?(e.i?'Grumpy potato…':'Grumpy horse…'):distanceLines[e.level];
  if(e.type==='yes')return wishes[e.wish].yes;
  if(e.type==='later')return 'Not right now, thank you.';
  if(e.type==='open')return 'I’m open to messages again.';
@@ -442,48 +459,70 @@ const kindLine = e => {
  return '';
 };
 function emptyRoom(){
- return {rev:0,log:[],latest:[null,null],moods:[0,0],request:null,joined:null,paused:[null,null]};
+ return {rev:0,log:[],latest:[null,null],moods:[0,0],request:null,joined:null,paused:[null,null],distances:[null,null]};
 }
 function nextRoom(s,i,a){
  if(![0,1].includes(i)||!a||a.rev!==s.rev)throw Error('The meadow changed. Please check before sending.');
  if(!Number.isInteger(a.mood)||!feelings[a.mood])throw Error('Choose a feeling.');
  if(typeof a.words!=='string'||a.words.length>160)throw Error('Try a shorter note.');
- const type=a.type,quick=['yes','later','withdraw','end','open'].includes(type);
+ const type=a.type,quick=['yes','later','withdraw','end','open','distance'].includes(type);
+ const setting=type==='distance',level=a.level;
+ if(setting&&(!Number.isInteger(level)||level<0||level>5))throw Error('Choose a distance.');
+ const prior=s.latest[i];
+ const mix=quick||s.paused[1-i]||type==='urgent'?prior?.mix||[]:a.mix??[];
+ const topic=quick||s.paused[1-i]||type==='urgent'?null:a.topic??null;
+ if(!Array.isArray(mix)||mix.length>2||new Set(mix).size!==mix.length||mix.some(x=>!mixNames.includes(x)))throw Error('Choose up to two feelings.');
+ if(topic!==null&&(!Number.isInteger(topic)||!noteTitles[topic]))throw Error('Choose a kind of note.');
  const words=quick?'':a.words.trim(),mood=quick||s.paused[1-i]?s.moods[i]:a.mood;
  let wish=a.wish;
- const n={...s,rev:s.rev+1,moods:s.moods.slice(),paused:s.paused.slice(),latest:s.latest.slice()};
- const space = (type==='wish'&&wish===5)||type==='important';
+ const n={...s,distances:s.distances?.slice()||[null,null],rev:s.rev+1,moods:s.moods.slice(),paused:s.paused.slice(),latest:s.latest.slice()};
+ const space = (type==='wish'&&wish===5)||type==='important'||(setting&&level>=4);
  if(n.paused[i]&&type!=='open')throw Error('Reopen your side first.');
  if(n.paused[1-i]&&!space&&type!=='open'&&!(n.paused[1-i]==='important'&&type==='urgent'&&words))throw Error('Give them space for now.');
+ // A hug preference never outlives a pause, end, withdrawal or refusal.
+ const release=()=>{n.distances=n.distances.map(x=>x===0?null:x)};
  if(space){
-  n.paused[i]=type==='important'?'important':'space';
+  release();
+  n.paused[i]=type==='important'||setting&&level===4?'important':'space';
+  n.distances[i]=n.paused[i]==='important'?4:5;
   n.joined=n.request=null;
   wish=5;
+ }else if(setting){
+  wish=null;
+  n.request=n.joined=null;
+  if(level!==0)release();
+  n.distances[i]=level;
+  if(level===0){
+   if(n.distances[1-i]===0)n.joined={i:1-i,wish:0};
+   else n.request={i,wish:0};
+  }
  }else if(type==='open'){
   if(!n.paused[i])throw Error('Already open.');
-  n.paused[i]=null;
+  n.paused[i]=null;n.distances[i]=null;
   wish=null;
  }else if(type==='withdraw'){
   if(n.request?.i!==i)throw Error('There’s no open invitation.');
-  wish=n.request.wish;n.request=null;
+  wish=n.request.wish;n.request=null;if(wish===0)release();
  }else if(type==='end'){
   if(!n.joined)throw Error('That moment has ended.');
-  wish=n.joined.wish;n.joined=null;
+  wish=n.joined.wish;n.joined=null;if(wish===0)release();
  }else if(type==='wish'){
   if(!Number.isInteger(wish)||!wishes[wish])throw Error('Choose a wish.');
-  n.request={i,wish}; n.joined=null;
+  release();n.request={i,wish}; n.joined=null;
  }else if(type==='yes'||type==='later'){
   if(n.request?.i!==1-i)throw Error('There’s no invitation to answer.');
   wish=n.request.wish;
   n.joined=type==='yes'?n.request:null;
+  if(wish===0){if(type==='yes')n.distances=[0,0];else release()}
   n.request=null;
  }else if(type==='note'||type==='urgent'){
   wish=null;
   if(type==='urgent'&&(n.paused[1-i]!=='important'||!words))throw Error('Write an important message first.');
-  if(!words&&s.latest[i]&&s.moods[i]===mood)throw Error('Write a note, choose a wish or change your feeling.');
+  if(!words&&s.latest[i]&&s.moods[i]===mood&&JSON.stringify(mix)===JSON.stringify(prior.mix||[])&&topic===(prior.topic??null))throw Error('Write a note, choose a wish or change your feeling.');
  }else throw Error('Unknown action.');
  if(n.paused[1-i]&&space&&words)throw Error('You can set space without a message.');
- const e={i,type,words,wish,mood,id:n.rev};
+ const e={i,type,words,wish,mood,id:n.rev,mix:[...mix],topic};
+ if(setting)e.level=level;
  n.moods[i]=mood;
  n.latest[i]=e;
  n.log=[...s.log.slice(-79),e];
@@ -569,30 +608,52 @@ const resting=sheet(35,21,(r,o,b)=>{
 });
 const world=$('scene'),ctx=world.getContext('2d');
 const reduced=matchMedia('(prefers-reduced-motion: reduce)');
-let lastTime=-1,stageState,stageStart=0,fromX=[0,0],actorX=[0,0],positions=[0,0],bounceAt=-5000;
+let lastTime=-1,stageState,stageView,stageStart=0,fromX=[0,0],actorX=[0,0],positions=[0,0],bounceAt=-5000;
 function measure(){
  const w=Math.min(560,Math.max(284,Math.round(140*world.clientWidth/world.clientHeight)));
  if(world.width!==w){world.width=w;actorX=[0,0]}
- if(stageState)setStage(stageState,true);
+ if(stageState)setStage(stageState,true,stageView.preview);
 }
-function setStage(s,resize=false){
- const w=world.width,c=w/2,compact=w<380,away=s.paused.some(Boolean);
- const base=compact?[.245*w,.759*w]:[.245*w,.755*w];
- const pose=s.joined?.wish;
- const target = away?[Math.max(55,w*.18),Math.min(w-36,w*.82)]:[
-   [c-25,c+24],[c-66,c+61],base,[c-77,c+74],[c-67,c+57]
- ][pose]||base;
- if(!stageState||resize||stageState.rev!==s.rev){
-  fromX=actorX[0]&&!resize?actorX.slice():target.slice();
+// A single Hug is still an invitation. Even at stop zero, leave air between
+// the hooves and the potato until the shared room records mutual agreement.
+function flowerPositions(level){
+ const middle=world.width/2+10;
+ const half=50+(world.width-196)*level/10;
+ return [middle-half,middle+half];
+}
+const scenePoems=[
+ 'One open arm, waiting.', 'I’ll be the horse eating the moon.',
+ 'I’ll be the one to make it ring.', 'Start with how you became a potato.',
+ 'Save the knock for a real storm.', 'The meadow keeps a little quiet.'
+];
+function setStage(s,resize=false,preview=null){
+ const w=world.width,c=w/2,base=[.245*w,.755*w];
+ const choices=[0,1].map(i=>preview?.i===i?preview.level:distanceLevel(s,i));
+ const level=Math.max(...choices.map(k=>k??-1)),away=level>=4;
+ const ask=away||preview?null:s.request;
+ const join=away||preview||s.joined?.wish===0&&level>0?null:s.joined;
+ const pose=join?.wish;
+ const target=pose===0?[c-25,c+24]:level>=0?flowerPositions(level):
+   [base,[c-66,c+61],base,[c-77,c+74],[c-67,c+57]][pose]||base;
+ const changed=target.some((x,i)=>x!==positions[i]);
+ if(!stageState||resize||stageState.rev!==s.rev||changed){
+  // Release the hug immediately, even when the previous animation was mid-step.
+  const release=pose!==0&&actorX[1]-actorX[0]<97;
+  fromX=actorX[0]&&!resize?(release?flowerPositions(0):actorX.slice()):target.slice();
   stageStart=performance.now();
   positions=target;
  }
  stageState=s;
- const who=s.request||s.joined;
- world.setAttribute('aria-label',names.map((n,i)=>n+' is '+feelings[s.moods[i]].toLowerCase()).join('. ')+'. '+
-  (away?'They sit apart.':s.joined?['They hug.','They watch a butterfly together.','They hold a string telephone.','A sprout imitates a horse’s ear.','One leans in to listen.'][pose]:who?names[who.i]+' asks, “'+wishes[who.wish].ask+'”':'They wait in the meadow.'));
- $('poem').textContent=away?wishes[5].poem:s.joined?wishes[pose].poem:s.request?
-  ['An open arm','A little moon','One end of a string','A dare','A pocket of words'][s.request.wish]+' for '+names[1-s.request.i]+'.':s.log.at(-1)?.type==='later'?'Another time is a fine time.':'';
+ stageView={preview,level,away,ask,join};
+ const scene=level===5?'The horse turns away. The potato burrows.':away?'They sit apart.':
+  join?['They hug.','They watch a butterfly together.','They hold a string telephone.','A sprout imitates a horse’s ear.','One leans in to listen.'][pose]:
+  ask?names[ask.i]+' asks, “'+wishes[ask.wish].ask+'”':'They wait in the meadow.';
+ const mood=i=>s.latest[i]?.mix?.length?s.latest[i].mix.join(' and '):feelings[s.moods[i]];
+ world.setAttribute('aria-label',(preview?'Private preview. ':'')+
+  names.map((n,i)=>n+' is '+mood(i).toLowerCase()).join('. ')+'. '+scene);
+ $('poem').textContent=preview&&preview.level<level?names[1-preview.i]+' needs more room.':
+  join?wishes[pose].poem:ask?['An open arm','A little moon','One end of a string','A dare','A pocket of words'][ask.wish]+' for '+names[1-ask.i]+'.':
+  level>=0?scenePoems[level]:s.log.at(-1)?.type==='later'?'Another time is a fine time.':'';
  draw(performance.now());
 }
 function draw(now){
@@ -602,7 +663,7 @@ function draw(now){
  const t=reduced.matches?1.18:Math.floor(now/85)*.085;
  const u=Math.min(1,elapsed/735),travel=u*u*(3-2*u);
  actorX=positions.map((x,i)=>Math.round(fromX[i]+(x-fromX[i])*travel));
- const [a,d]=actorX, join=s.joined, pose=join?.wish, ask=s.request, away=s.paused.some(Boolean);
+ const [a,d]=actorX,{join,ask,level,away,preview}=stageView,pose=join?.wish;
  const last=s.log.at(-1);
  ctx.imageSmoothingEnabled=false;ctx.clearRect(0,0,w,140);
  const paste=(v,x,y)=>ctx.drawImage(v,Math.round(x-v.width/2),Math.round(y));
@@ -616,19 +677,26 @@ function draw(now){
  }
  if(!away&&pose!==0){
   const begin=a+25,end=d-18;
+  const radius=ask||join?0:Math.min(9,(end-begin)*.09);
   for(let x=begin;x<end;x++){
    const p=(x-begin)/(end-begin);
-   const y=pose===2?65+p*28+10*Math.sin(Math.PI*p):88+8*Math.sin(Math.PI*p)+1.4*Math.sin(x*.09+t*2);
-   if(pose===2||x%6<3)dot(x,y,pose===2?ink:'#fffbe5');
+   if(pose===2){dot(x,65+p*28+10*Math.sin(Math.PI*p),ink);continue}
+   // The shorter the thread, the tighter its one little coil.
+   const y=88+8*Math.sin(Math.PI*p)+1.4*Math.sin(x*.09+t*2);
+   const turn=radius?Math.min(1,Math.max(0,.5+(x-(begin+end)/2)/(4*radius)))*Math.PI*2:0;
+   const px=x+radius*1.45*Math.sin(turn),py=y+radius*(Math.cos(turn)-1);
+   if(x%6<3||turn>0&&turn<Math.PI*2){
+    dot(px,py+2,'#83542a85');dot(px,py,'#fffbe5');
+   }
   }
  }
  const silly=pose===3,cycle=t%3.8;
  const playful=s.moods.map(m=>m===2);
  let positionsY=[];
  [0,1].forEach(i=>{
-  const x=actorX[i],mood=s.moods[i],listen=pose===4&&join.i!==i;
+  const x=actorX[i],mood=level===5?4:s.moods[i],listen=pose===4&&join.i!==i;
   const march=Math.abs(positions[i]-fromX[i])>4?Math.abs(Math.sin(u*Math.PI*4))*5:0;
-  let bounce=playful[i]?5*Math.max(0,Math.sin(t*4)):0;
+  let bounce=playful[i]&&level!==5?5*Math.max(0,Math.sin(t*4)):0;
   if(silly&&i&&cycle>1&&cycle<1.6)bounce=15*Math.sin((cycle-1)*Math.PI/.6);
   if(!reduced.matches&&now-bounceAt<700)bounce+=7*Math.abs(Math.sin((now-bounceAt)/700*Math.PI*2));
   if(reduced.matches)bounce=0;
@@ -637,8 +705,8 @@ function draw(now){
   const flick=(silly?(i?cycle>1&&cycle<1.9:cycle<.8):listen||t%(i?5.1:4.7)<.52);
   const closed=(t+i*1.6)%4.24<.18;
   let beat=pose===0&&i?3:closed?2:flick?1:0;
-  const frame=cast[i][mood][beat];
-  const down=(i&&mood===4)?(away?48:19):mood===1?4:0;
+  const frame=feelingFrame(s,i,mood,beat);
+  const down=(i&&mood===4)?(away?37:19):mood===1?4:0;
   const y=Math.round(floor-frame.height+down-bounce-march-beating);
   positionsY.push(y);
   ctx.save();
@@ -647,11 +715,19 @@ function draw(now){
   if(listen||pose===0)ctx.rotate((i?-1:1)*(pose===0?.085:.115));
   paste(frame,0,-frame.height);
   ctx.restore();
-  if(i&&down>10)for(let k=-23;k<24;k++)rect(x+k,113+Math.sin(k*2),1,4,'#77983e');
-  if(mood===1)paste(resting,x+(i?32:-31),y+4+Math.sin(t*1.6)*2);
-  if(mood===5&&pose!==0)paste(heart,x+(i?23:-27),y+5+Math.sin(t*2)*2);
-  if(mood===6&&pose!==0)paste(seed,x+(i?31:-32),y+11+Math.sin(t*2)*2);
-  if(mood===3)for(let k=0;k<4;k++)rect(x+(i?28:-32)+k*2,y+7+(k%2)*2,3,2,'#49647e');
+  if(i&&down>10){
+   for(let k=-23;k<24;k++)rect(x+k,113+Math.sin(k*2),1,4,'#77983e');
+   for(const [dx,h] of [[-23,4],[-17,7],[-9,3],[6,4],[13,7],[19,3]]){
+    rect(x+dx,116-h,7,h,'#875341');rect(x+dx+1,116-h,4,2,'#d79958');
+   }
+  }
+  if(!s.latest[i]?.mix?.length){
+   if(mood===1)paste(resting,x+(i?32:-31),y+4+Math.sin(t*1.6)*2);
+   if(mood===5&&pose!==0)paste(heart,x+(i?23:-27),y+5+Math.sin(t*2)*2);
+   if(mood===6&&pose!==0)paste(seed,x+(i?31:-32),y+11+Math.sin(t*2)*2);
+   if(mood===3)for(let k=0;k<4;k++)rect(x+(i?28:-32)+k*2,y+7+(k%2)*2,3,2,'#49647e');
+  }
+  drawFeelings(s,i,x,y,paste);
  });
  if(ask){
   const source=ask.i?d-42:a+49;
@@ -674,10 +750,13 @@ function draw(now){
   const q=(t*.48)%1;
   paste(ear,join.i?a+27:d-29,join.i?12:34);
   paste(seed,join.i?d-34-q*(d-a-85):a+51+q*(d-a-85),60-11*Math.sin(q*Math.PI));
- }else if(!away){
+ }else if(level>=0){
+  const reply=[heart,moon,phone,flowers[1],wings[Math.floor(t*5)%2],seed][level];
+  paste(reply,(a+d)/2+9,43+Math.sin(t*2)*3);
+ }else{
   paste(wings[Math.floor(t*6)%2],c+24*Math.sin(t),68+Math.sin(2*t)*9);
  }
- if(!reduced.matches&&last&&s.rev>0&&elapsed<680&&!away&&!ask){
+ if(!reduced.matches&&last&&s.rev>0&&elapsed<680&&!away&&!ask&&!preview){
   const q=elapsed/680;
   paste(spark,(last.i?d:a)+(last.i?-32:38),48-28*q);
  }
@@ -726,6 +805,7 @@ function entry(message=''){
  const box=element('div',null,'entryBox');
  box.append(input,label,go,alert,address('Get a code or manage phones',serviceURL+'/#phones'));
  welcome('A gate for two','Use the one-time code for your character.',[box]);
+ if(bellIOS()&&!bellStandalone())box.prepend(element('p','For alerts on iPhone, add this page to your Home Screen first. Open the icon to pair.'));
  const here=location.origin===serviceURL;
  function unavailable(){
   if(!box.isConnected)return;
@@ -790,7 +870,7 @@ function phoneStart(){
   e.preventDefault();
   if(sending||!confirm('Unlink this browser? You will need a fresh code to come back.'))return;
   sending=true;sequence++;
-  try{await api('/leave',{});discardKey();forget();entry('This browser is unlinked.')}
+  try{await api('/leave',{revision:connection.revision});clearBrowserBell();discardKey();forget();entry('This browser is unlinked.')}
   catch{if(!locked)$('mode').textContent='Couldn’t unlink. Please try again.'}
   finally{sending=false;later(3000)}
  };
@@ -800,6 +880,7 @@ function phoneStart(){
 }
 function ownerButtons(box,s){
  if(pagesClient){
+  notificationPanel(box,s);
   box.append(element('p','Linked as '+names[account]+' until '+stampDate(s.until)+'. Unlink this browser before handing it to someone else.'));
   if(account===1)box.append(address('Manage phones',serviceURL+'/#phones'));
   return;
@@ -852,6 +933,662 @@ async function change(path,slot){
  finally{$('setup').inert=false;sending=false;later(100)}
 }
 
+// Only the confirmation button posts a change. A preview never writes to the
+// room, either draft form, the conversation, or device storage.
+const {updateDistance,cancelDistance}=(()=>{
+ const box=$('distance');
+ box.setAttribute('aria-label','Personal distance');
+ box.innerHTML=`
+  <div class="distanceTop"><h2>Distance</h2><p></p></div>
+  <div class="flowerTrack" role="radiogroup" aria-label="Preview your distance, closest to farthest"></div>
+  <div class="distanceChoice" hidden>
+   <p role="status"></p>
+   <div><button type="button" class="undoDistance">Cancel</button>
+    <button type="button" class="send setDistance">Set distance</button></div>
+  </div>`;
+ const title=box.querySelector('h2'),summary=box.querySelector('.distanceTop p');
+ const track=box.querySelector('.flowerTrack'),choice=box.querySelector('.distanceChoice');
+ const message=choice.querySelector('p'),confirm=choice.querySelector('.setDistance');
+ let role=null,state=null,draft=null,drag=null,posting=false;
+ const allowed=level=>role!==null&&!state.paused[role]&&(!state.paused[1-role]||level>=4);
+ const ready=()=>role!==null&&role===account&&!posting&&!locked&&!sending;
+ const stops=distanceLabels.map((label,j)=>{
+  const b=action('',()=>{if(!drag)preview(j)});
+  b.setAttribute('role','radio');b.setAttribute('aria-label',label+'. '+distanceLines[j]);
+  const flower=flowers[0].cloneNode();flower.setAttribute('aria-hidden','true');
+  b.title=distanceLines[j];b.append(flower,element('span',label));track.append(b);
+  b.onkeydown=e=>{
+   if(!ready()||drag||e.metaKey||e.ctrlKey||e.altKey)return;
+   const k={Home:0,End:5,ArrowLeft:j-1,ArrowRight:j+1,ArrowUp:j-1,ArrowDown:j+1}[e.key];
+   if(k==null)return;
+   e.preventDefault();
+   const n=Math.min(5,Math.max(allowed(0)?0:4,k));
+   preview(n);stops[n].focus({preventScroll:true});
+  };
+  return b;
+ });
+ function render(){
+  const mine=distanceLevel(state,role),other=distanceLevel(state,1-role);
+  const pick=draft??mine,first=stops.findIndex((_,j)=>allowed(j));
+  const theirs=names[1-role],editing=draft!==null;
+  const view=level=>distanceLabels[level]||'—';
+  title.textContent=editing?'Private preview':'Distance';
+  summary.textContent=mine===null&&other===null?(editing?'Only you can see this':'Drag yourself or tap a flower'):
+   'You · '+view(mine)+'    '+theirs+' · '+view(other);
+  world.classList.toggle('canDrag',first!==-1&&!posting);
+  stops.forEach((b,j)=>{
+   const checked=pick===j;
+   b.setAttribute('aria-checked',String(checked));
+   b.tabIndex=(allowed(pick)&&pick!==null?checked:j===first)?0:-1;
+   b.disabled=posting||!allowed(j);
+   stamp(b.firstChild,flowers[+checked]);
+  });
+  choice.hidden=!editing;
+  if(!editing){message.textContent='';return}
+  const mutual=draft===0&&other===0;
+  message.textContent=distanceLines[draft];
+  confirm.textContent=posting?'Setting…':draft===0?mutual?'Share a hug':'Ask for a hug':
+    draft===4?'Important only':draft===5?'Pause contact':'Set distance';
+  confirm.disabled=posting||!!drag;
+  choice.querySelector('.undoDistance').disabled=posting;
+ }
+ function showDraft(){
+  render();setStage(state,false,draft===null?null:{i:role,level:draft});
+ }
+ function preview(level){
+  if(!ready()||!allowed(level))return;
+  const next=level===distanceLevel(state,role)?null:level;
+  if(next===draft)return;
+  draft=next;showDraft();
+  meadowSound.play(drag?'step':'flower',level);
+ }
+ function cancelDistance(){
+  if(role===null||posting)return;
+  drag=null;draft=null;showDraft();
+ }
+ function dismiss(){
+  if(posting)return;
+  const j=draft;cancelDistance();
+  if(j!==null)stops[j].focus({preventScroll:true});
+ }
+ choice.querySelector('.undoDistance').onclick=dismiss;
+ document.addEventListener('keydown',e=>{
+  if(e.key==='Escape'&&(draft!==null||drag)&&!document.querySelector('dialog[open]'))dismiss();
+ });
+ confirm.onclick=async()=>{
+  if(!ready()||drag||draft===null||!allowed(draft))return;
+  const i=role,level=draft;
+  posting=true;render();
+  try{
+   const sent=await submit(account,'distance',level);
+   if(role!==i)return;
+   if(sent)draft=null;
+  }finally{
+   posting=false;
+   if(role===i){
+    showDraft();
+    if(draft!==null){
+     const hint=forms[i].querySelector('.hint').textContent;
+     if(hint)message.textContent=hint;
+    }
+   }
+  }
+ };
+ function updateDistance(s,i){
+  // A partner can change their mind while the local player is dragging.
+  const context=v=>JSON.stringify([v.paused,v.distances,v.request,v.joined]);
+  if(i!==role||!state||context(state)!==context(s))draft=drag=null;
+  state=s;role=i;box.hidden=i===null;
+  if(i===null){
+   summary.textContent=message.textContent='';choice.hidden=true;
+   world.classList.remove('canDrag');return;
+  }
+  render();
+  if(draft!==null)setStage(s,false,{i,level:draft});
+ }
+
+ // Drag across the flower beds, or drag your own character. A short tap on
+ // either sprite still reaches the game's original click and sound handlers.
+ function point(e){
+  const r=world.getBoundingClientRect();
+  const unit=Math.min(r.width/world.width,r.height/world.height);
+  return [(e.clientX-r.left-r.width/2)/unit+world.width/2,
+          (e.clientY-r.top-r.height/2)/unit+world.height/2];
+ }
+ function move(e){
+  if(drag?.id!==e.pointerId)return;
+  let k;
+  if(drag.actor){
+   if(!drag.moved&&Math.abs(e.clientX-drag.start)<7)return;
+   drag.moved=true;
+   const x=point(e)[0]-drag.offset;
+   const a=flowerPositions(0)[role],b=flowerPositions(5)[role];
+   k=Math.round(5*(x-a)/(b-a));
+  }else{
+   const r=track.getBoundingClientRect();
+   k=Math.floor(6*(e.clientX-r.left)/r.width);
+  }
+  preview(Math.min(5,Math.max(allowed(0)?0:4,k)));
+ }
+ function finish(e,cancel=false){
+  if(!drag||e&&drag.id!==e.pointerId)return;
+  const {before,actor,moved}=drag;drag=null;
+  if(cancel){draft=before;showDraft();return}
+  if(actor&&!moved)return;
+  if(actor)skipTap=true;
+  render();
+  if(draft!==null)meadowSound.play('flower',draft);
+ }
+ let skipTap=false;
+ world.addEventListener('click',e=>{
+  if(skipTap){e.stopImmediatePropagation();skipTap=false}
+ },true);
+ for(const area of [track,world]){
+  area.addEventListener('pointerdown',e=>{
+   if(!e.isPrimary||e.button!==0||drag||!ready()||!allowed(5))return;
+   const actor=area===world;
+   if(actor){
+    skipTap=false;
+    const [x,y]=point(e);
+    if(Math.abs(x-actorX[role])>(role?34:52)||y<(role?48:12)||y>124)return;
+   }else if(e.target.closest('button')?.disabled)return;
+   drag={id:e.pointerId,actor,start:e.clientX,before:draft,offset:point(e)[0]-actorX[role]};
+   area.setPointerCapture(e.pointerId);
+   if(!actor)move(e);
+  });
+  area.addEventListener('pointermove',move);
+  area.addEventListener('pointerup',e=>finish(e));
+  for(const name of ['pointercancel','lostpointercapture'])area.addEventListener(name,e=>finish(e,true));
+ }
+ window.addEventListener('blur',()=>finish(null,true));
+ document.addEventListener('visibilitychange',()=>{if(document.hidden)finish(null,true)});
+ return {updateDistance,cancelDistance};
+})();
+
+// Adapted from the offline Mixed Feelings study. Nothing here submits a note.
+const {mountMix,refreshMix,resetMix,feelingFrame,drawFeelings}=(()=>{
+const topics=[
+ {label:'Truth',title:'A little truth',sample:'I’m proud of you and a little jealous.',mix:['Proud','Jealous'],
+  verse:'Two leaves on the same stem.',
+  prompt:'What did I leave out the first time?',
+  starts:['I said it was fine. Actually, ','The part I left out is ','Two things are true. I ']},
+ {label:'Desire',title:'A desire',sample:'I want to be the one who gets a call out of the blue.',
+  mix:['Hopeful','Lonely'],verse:'The first berry is yours.',
+  prompt:'What do I wish would happen, just once?',
+  starts:['I keep imagining us ','I’d love it if you ','I’m shy about asking for ']},
+ {label:'Frustration',title:'A frustration',sample:'I miss you. I’m still angry about last night.',
+  mix:['Angry','Longing'],verse:'Even a cactus keeps a little rain.',
+  prompt:'What still stings when I think about it?',
+  starts:['I laughed at the time, but ','I’m tired of being the one who ','Next time, could we ']},
+ {label:'Vulnerability',title:'A vulnerability',sample:'Sometimes I leave first because I’m afraid you will.',
+  mix:['Scared','Sad'],verse:'A shell opens just a little.',
+  prompt:'What feels hard to let someone see?',
+  starts:['I get quiet when ','What scares me is ','I wish you knew how much I ']},
+ {label:'Appreciation',title:'An appreciation',sample:'I saw you save the last dumpling for me. I’m still smiling.',
+  mix:['Loved','Grateful'],verse:'A little sun, kept for later.',
+  prompt:'Which small thing stayed with me?',
+  starts:['I noticed you ','I felt loved when ','I still smile about ']},
+ {label:'Repair',title:'A repair',sample:'I interrupted you. I’m sorry. I want to hear the rest.',
+  mix:['Sorry','Tender'],verse:'One stitch, then a little room.',
+  prompt:'What can I take responsibility for?',
+  starts:['I’m sorry I ','I wish I’d stopped to ','If we try again, I’ll ']}
+];
+// Name, pose in the existing game, miniature.
+const swatches=[
+ ['Tender',5,'heart'],['Loved',5,'pair'],['Grateful',5,'flower'],
+ ['Proud',2,'crown'],['Playful',2,'wink'],['Hopeful',0,'rise'],
+ ['Longing',6,'moon'],['Lonely',6,'isle'],['Jealous',3,'eye'],
+ ['Shy',5,'blush'],['Flirty',2,'kiss'],['Unsure',3,'question'],
+ ['Hurt',6,'plaster'],['Sad',6,'tear'],['Angry',4,'bolt'],
+ ['Let down',6,'rain'],['Grumpy',4,'puff'],['Sorry',3,'bow'],
+ ['Worn out',1,'sleep'],['Scared',3,'jump'],['Overwhelmed',3,'coil'],
+ ['Relieved',0,'wind'],['Peaceful',5,'leaf'],['Numb',1,'dots']
+];
+const emotions=Object.fromEntries(swatches.map(([label,pose,icon])=>[label,{pose,icon}]));
+function say(items){
+ if(!items.length)return '';
+ const words=items.map(x=>x.toLowerCase());
+ if(words.includes('longing')&&words.length===2)return 'I feel '+words[0]+'. I feel '+words[1]+', too.';
+ return 'I feel '+words.join(' and ')+'.';
+}
+
+// Six objects to leave in the grass.
+const tokens=[
+ sheet(24,24,(r,o,b)=>{
+  const green='#529955';r(11,10,2,11,green);r(9,11,6,2,green);
+  o(7,9,4,3,green);r(2,6,7,3,'#9cc844');r(4,8,4,2,'#acda4e');
+  o(16,7,4,4,green);r(16,3,5,5,'#87c747');r(18,2,4,3,'#adce4a');
+  r(4,7,3,1,white);r(17,4,3,1,white);
+  o(12,19,8,2,'#9e563f');o(11,18,6,2,'#d58c50');r(7,17,3,1,'#ffe395');b();
+ }),
+ sheet(24,24,(r,o,b)=>{
+  o(11,11,9,6,'#cf344f');o(11,14,7,5,'#cf344f');o(11,18,4,3,'#cf344f');
+  o(10,11,7,6,'#fc5a60');o(10,15,5,4,'#fc5a60');
+  for(const [x,y] of [[5,10],[9,9],[14,10],[8,14],[14,14],[11,17],[17,11]])r(x,y,1,2,'#ffec93');
+  r(5,8,2,1,white);o(11,5,7,1,'#499346');o(11,6,2,2,'#77b73d');r(9,4,5,2,'#acd943');r(12,2,2,3,'#56913c');b();
+ }),
+ sheet(24,24,(r,o,b)=>{
+  const g='#4b9956',l='#89c750';o(12,10,4,6,g);r(8,9,9,12,g);r(10,6,3,14,l);
+  r(3,10,3,6,g);r(4,14,5,3,g);r(3,10,1,4,l);r(17,11,4,3,g);r(19,7,2,5,g);r(19,8,1,3,l);
+  for(const [x,y] of [[7,8],[6,19],[15,16],[15,7],[2,11],[21,8]])r(x,y,3,1,ink);
+  for(const [x,y] of [[11,10],[13,13],[12,17],[19,10],[4,12]])r(x,y,1,2,'#f9ea8c');
+  o(11,4,3,1,coral);o(11,4,1,2,coral);r(10,3,2,2,gold);b();
+ }),
+ sheet(24,24,(r,o,b)=>{
+  const a='#d27689',f='#ffbeac';
+  r(7,17,10,4,a);r(9,16,6,5,f);
+  for(let j=-2;j<=2;j++){
+   const x=12+j*4,y=6+Math.abs(j)*2;
+   o(x,y,2,3,a);o(x,y,2,2,f);
+   for(let k=y;k<19;k++){
+    const u=Math.round(x+(12-x)*(k-y)/(21-y));r(u-2,k,5,1,a);r(u-1,k,3,1,f);r(u-1,k,1,1,'#ffe4cd');
+   }
+  }
+  r(9,17,7,1,a);b();o(12,15,3,3,'#ad536e');o(12,14,2,2,'#fff8e4');
+ }),
+ sheet(24,24,(r,o,b)=>{
+  r(11,11,2,11,'#5e9547');o(15,18,3,1,'#98ba40');o(8,17,3,1,'#7db745');
+  for(let j=0;j<10;j++){
+   const x=11+Math.round(Math.sin(.628*j)*6),y=9+Math.round(Math.cos(.628*j)*6);
+   o(x,y,2,2,'#e28b32');o(x,y-1,2,1,gold);
+  }
+  o(11,9,4,4,'#803e37');o(11,9,3,3,'#a2522f');r(9,7,2,1,'#ffb759');r(12,9,1,1,'#ffb759');b();
+ }),
+ sheet(24,24,(r,o,b)=>{
+  o(7,9,5,5,coral);o(16,9,5,5,coral);
+  for(let y=10;y<=20;y++){const d=10-y+10;r(11-d,y,2+2*d,1,y<16?'#fa6d70':'#de415d')}
+  r(4,7,3,2,'#ffdfb6');r(6,6,2,1,white);b();
+  for(let k=0;k<8;k++){r(15-k,7+k,3,4,ink);r(15-k,8+k,2,2,'#ffda8b')}
+  for(let k=0;k<6;k+=2)r(15-k,9+k,1,1,'#a25843');
+ })
+];
+// Pocket-sized symbols. Every mood is distinguishable even with motion off.
+function stitch(rows,tone=coral,light=white,deep=ink){
+ const map={a:tone,b:light,c:deep,d:gold,g:'#83c152'};
+ return sheet(16,16,(r,o,b)=>{
+  const x=Math.floor((16-Math.max(...rows.map(s=>s.length)))/2),y=Math.floor((16-rows.length)/2);
+  rows.forEach((s,j)=>[...s].forEach((p,i)=>{if(map[p])r(x+i,y+j,1,1,map[p])}));b();
+ });
+}
+const sea='#63bde1',lilac='#bc94d6';
+const marks={
+ heart,
+ pair:stitch(['.aaa.aaa','abaaaaaaa','abaaaaaaa','aaaaaaaaa','.aaaaaadd.dd','..aaaaddddddd','...aaaddddddd','....a..ddddd','........ddd','.........d']),
+ flower:sheet(16,16,(r,o,b,g)=>{g.imageSmoothingEnabled=false;g.drawImage(flowers[1],0,0,16,16)}),
+ crown:stitch(['.....a','a...aaa...a','aa..aba..aa','aaaaabaaaaa','abaaaaaaaaa','.aaacccaaa.','.aacdddcaa.','.aaaaaaaaa.','.bbbbbbbbb.'],gold,white,'#e76346'),
+ wink:stitch(['..aaaaaaa','.abaaaaaaa','abaaaaaaaaa','aaacaaacaaa','aaacaacaaaa','aaaaaaacaaa','aaaacaaaaaa','.aaaacccaa','..aaaaaaa'],gold),
+ rise:stitch(['.....d','.d.......d','....ddd','...ddddd','..ddbdddd','..dbddddd','bdddddddddb','bbbbbbbbbbb','..aaaaaaa','....aaa'],'#ff9057'),
+ moon:stitch(['....aaaa','..aaaba','.aaaba','aaaba','aaba','aaaa.....b','aaaa....bbb','aaaaa....b','.aaaaa....a','..aaaaaaaa','....aaaa'],gold),
+ isle:stitch(['.b......b','...b','......a','.....aaa','.....aaa','......c','......c','....ddddd','..ddddddddd','bbbaaaabbbba'],sea),
+ eye:stitch(['...aaaaa','..abbbbba','.abbgggbba','abbggcggbba','abbggcggbba','.abbgggbba','..abbbbba','...aaaaa'],'#68a24d'),
+ blush:stitch(['..a...a...a','..aa..aa..aa','.aa..aa..aa','.aa..aa..aa','aa..aa..aa','a...a...a'],'#ff9585'),
+ kiss:stitch(['...aa.aa','..aaaaaaa','.aaabbbaaa','aaaaacaaaaa','.aaaaaaaaa','..aaaaaaa','....aaa']),
+ question:stitch(['..aaaaaa','.aabaaaaa','aaba..aaaa','aaa....aaa','......aaa','.....aaa','....aaa','....aa','','....aa','....aa'],lilac),
+ plaster:stitch(['.......aaa','......aabaa','.....aabaaa','....aaaaaaa','...abbbaaa','..aabbbaa','.aaabbba','aaaaaaa','abaaaa','aaaa','.aa'],'#f19958'),
+ tear:stitch(['....a','....a','...aaa','...aaa','..aaaaa','.aaaaaaa','.aabaaaa','aabaaaaaa','aabaaaaaa','aaaaaaaaa','.aaaaaaa','..aaaaa'],sea),
+ bolt:stitch(['.....aaaaa','....aabba','...aabba','..aabaa','.aabaaaaaaa','aaaaddddda','.....ddda','....ddda','...ddda','..dda','.da','a'],'#ff794e'),
+ rain:stitch(['....aaa','...aabaa','.aaabaaaaa','aabaaaaaaab','aaaaaaaaaaa','.aaaaaaaaa','','..b..b..b','.b..b..b'],lilac,sea),
+ puff:stitch(['.....aaa','..aaaaabaa','.aabaaaaaa','abaaaaaaaaa','aaaaaaaabaa','.aaaaaaaaa','....aaa','....aa','','...a'],white,'#c38b92'),
+ bow:stitch(['...gggggg','..gaaaaaag','.gaabaaaaag','gaabaaaaaaag','gaaaaaaaaaag','.gaaaaaaaag','..gggggggg','....g..g','...gg..gg'],coral),
+ sleep:stitch(['.....aaaaaa','........aa','.......aa','......aa','.....aaaaaa','aaaaa','...a','..a','.a','aaaaa'],lilac),
+ jump:stitch(['aa...aaa','aaa..aaa','aaa..aaa','.aa..aaa','.aa..aaa','..a..aa','..a..aa','','..a..aa','..a..aa'],'#fc9e56'),
+ coil:stitch(['...aaaaaa','..aa....aa','.aa..aa..aa','aa..a..a..a','a..aa..a..a','a..a..aa..a','a..aaaa..aa','aa......aa','.aaaaaaaa','.....a','......aaa'],lilac),
+ wind:stitch(['.......aaa','......a..ba','.........ba','..aaaaaaba','','aaaaaaaaaaa','','..aaaaaa','.......ba','.....a.ba','......aa'],white,sea),
+ leaf:stitch(['.......aaa','....aaaaaa','..aabaaaaa','.aabaaaaaa','aabaaaagaa','abaaaagaa','aaaaggaaa','aaaggaaa','aaggaa','agga','gg'],'#b0d648'),
+ dots:stitch(['aaa..aaa..aaa','aaa..aaa..aaa','aaa..aaa..aaa'],'#c9c6d6')
+};
+
+// Additional facial details are painted on the pose, including when a feeling
+// is second. Keep them attached to the face in the rear-view drawing as well.
+const expressions=new Map();
+function express(i,both,beat,pose=emotions[both[0]]?.pose||0){
+ const base=cast[i][pose][beat];
+ if(!both.length)return base;
+ const key=[i,pose,beat,...both].join('/');
+ if(!expressions.has(key)){
+  const cv=sheet(base.width,base.height,(r,o,b,g)=>{
+   g.drawImage(base,0,0);
+   const back=!i&&pose===4;
+   const ex=i?18:back?29:50,ey=i?36:back?34:33;
+   const other=i?33:back?null:75;
+   if(both.includes('Sad')||both.includes('Hurt')){
+    const drop=both.includes('Sad')?6:3;
+    r(ex-1,ey,2,drop,'#6095bd');r(ex,ey+1,1,drop,'#bef4ff');
+    o(ex,ey+drop,1,1,'#6ac7e6');r(ex-1,ey+drop-1,1,1,white);
+   }
+   if(both.includes('Shy')||both.includes('Flirty')||both.includes('Tender')){
+    const x=i?37:back?38:77,y=i?39:back?38:36;
+    o(x,y,4,2,'#ff8480');
+    for(let k=-2;k<4;k+=2)r(x+k,y-1,1,2,'#d55857');
+    if(!back){o(i?14:46,y,3,2,'#ff8480');r(i?13:45,y-1,1,2,'#ffc399')}
+   }
+   if(both.includes('Scared')||both.includes('Overwhelmed')){
+    const x=i?44:back?46:78,y=i?27:21;
+    r(x,y-3,1,7,ink);o(x,y+1,2,3,ink);
+    o(x,y+1,1,2,sea);r(x,y-1,1,2,white);
+   }
+   if(both.includes('Angry')){
+    const y=ey-(i?7:9);
+    r(ex-4,y-2,4,2,ink);r(ex,y,3,2,ink);
+    if(other){r(other+1,y-2,4,2,ink);r(other-2,y,3,2,ink)}
+    const x=i?37:back?41:51;
+    for(const d of [1,-1]){
+     r(x+(d>0?1:-3),y-6,3,1,'#af353e');
+     r(x+(d>0?1:-3),y-4,3,1,'#af353e');
+     r(x+d,y-8,1,2,'#af353e');r(x+d,y-3,1,2,'#af353e');
+    }
+   }
+   if(both.includes('Hopeful')||both.includes('Grateful')){
+    const x=i?43:back?55:38,y=i?9:17;
+    o(x-2,y,2,1,ink);o(x+2,y,2,1,ink);o(x,y,1,4,ink);
+    o(x,y,3,1,white);o(x,y,1,3,white);o(x,y,1,1,gold);
+   }
+   if(both.includes('Proud')||both.includes('Playful')){
+    const x=i?46:back?60:34,y=i?18:26;
+    star(r,x,y,gold);r(x-1,y-2,1,3,white);
+   }
+   if(both.includes('Jealous')||both.includes('Unsure')){
+    r(ex-2,ey-9,3,1,ink);r(ex+1,ey-10,3,1,ink);
+   }
+  });
+  if(expressions.size>=96)expressions.delete(expressions.keys().next().value);
+  expressions.set(key,cv);
+ }
+ return expressions.get(key);
+}
+function drawFigure(person,items){
+ const g=$('figure').getContext('2d');g.clearRect(0,0,118,112);g.imageSmoothingEnabled=false;
+ const unit=express(person,items,0);
+ const potato=person===1,w=potato?82:106,h=potato?85:100;
+ g.drawImage(unit,(118-w)/2,110-h,w,h);
+ items.forEach((v,j)=>g.drawImage(marks[emotions[v].icon],j?94:1,3,23,23));
+}
+
+const firefly=sheet(30,26,(r,o,b)=>{
+ o(15,17,7,6,'#eb862d');o(15,16,6,5,'#ffdc47');o(13,15,3,3,'#fffebe');
+ o(7,11,5,4,'#7dc1c1');o(23,11,5,4,'#7dc1c1');
+ o(7,10,4,3,'#eef5da');o(23,10,4,3,'#eef5da');
+ r(11,4,2,4,ink);r(18,4,2,4,ink);r(9,3,3,2,ink);r(19,3,3,2,ink);
+ o(15,9,6,5,ink);r(12,8,2,3,white);r(17,8,2,3,white);r(10,11,2,1,coral);r(19,11,2,1,coral);b();
+});
+function feelingFrame(s,i,mood,beat){
+ // The distance or stage can override the pose. Keep each mark on that face.
+ return express(i,s.latest[i]?.mix||[],beat,mood);
+}
+function drawFeelings(s,i,x,y,paste){
+ const items=s.latest[i]?.mix;
+ if(!items?.length)return;
+ items.forEach((v,j)=>{
+  const mark=marks[emotions[v]?.icon];
+  if(!mark)return;
+  const dx=i?(items.length===1?0:j?13:-13):(j?40:-38);
+  // Keep the potato's symbols just above his sprout even when buried.
+  paste(mark,x+dx,Math.max(1,Math.min(83,y-(i?20:12))));
+ });
+}
+
+const modal=document.createElement('dialog');
+modal.className='paper';modal.id='moods';modal.setAttribute('aria-labelledby','chooseTitle');
+modal.innerHTML=`
+ <div class="booktop"><h2 id="chooseTitle">Mixed feelings</h2>
+  <button type="button" class="mixClose" aria-label="Close editor">×</button></div>
+ <div class="mixBody">
+  <div id="kinds" role="group" aria-label="Kind of note, optional"></div>
+  <div id="mixChoices">
+   <div id="mixPreview">
+    <canvas id="figure" width="118" height="112" aria-hidden="true"></canvas>
+    <div><p id="picked" aria-live="polite"></p>
+     <button type="button" class="mixLink" id="swap" hidden>Swap feelings</button></div>
+   </div>
+   <div id="palette" role="group" aria-label="Choose up to two feelings"></div>
+   <p class="mixFine" id="changeHint"></p>
+  </div>
+  <div id="mixDraft" hidden>
+   <p id="question"></p>
+   <div id="beginnings"></div>
+   <textarea id="pencil" rows="4" spellcheck="false" autocomplete="off" autocorrect="off" dir="auto" maxlength="160" aria-label="Private scratchpad" placeholder="What I haven’t said yet…"></textarea>
+   <p class="mixFine">This scratchpad stays on this screen. Only “Use in note” copies it to your message. Sending a note, changing the mood menu or reloading clears it.</p>
+   <p id="copyStatus" role="status"></p>
+  </div>
+ </div>
+ <div class="mixActions" id="mixTools">
+  <button type="button" class="mixLink" id="light">Find words</button>
+  <button type="button" class="mixLink" id="clear">Clear</button>
+  <button type="button" class="send" id="done">Done</button>
+ </div>
+ <div class="mixActions" id="draftTools" hidden>
+  <button type="button" class="mixLink" id="toMix">Feelings</button>
+  <button type="button" class="mixLink" id="erase">Erase</button>
+  <button type="button" class="send" id="copy">Use in note</button>
+ </div>`;
+document.body.append(modal);
+const pencil=$('pencil'),scroller=modal.querySelector('.mixBody');
+let current=null,pending=[],slot=0,kind=null,resume=false;
+function icon(cv){
+ const c=cv.cloneNode();c.setAttribute('aria-hidden','true');stamp(c,cv);return c;
+}
+function option(parent,label,cv,fn){
+ const b=action('',fn);b.append(icon(cv),element('span',label));
+ $(parent).append(b);return b;
+}
+function pressed(btn,value){btn.setAttribute('aria-pressed',String(value))}
+function permitted(){
+ return current!==null&&current===account&&!room.paused.some(Boolean)&&!forms[current].inert;
+}
+const kinds=topics.map(({label,title},j)=>{
+ const b=option('kinds',label,tokens[j],()=>{
+  kind=kind===j?null:j;meadowSound.play('flower',j);showTopic();
+ });
+ b.title=title;return b;
+});
+const palette=swatches.map(([label,,key])=>option('palette',label,marks[key],()=>{
+ const old=pending.indexOf(label);
+ if(old>=0){pending.splice(old,1);slot=pending.length}
+ else{pending[Math.min(slot,pending.length)]=label;slot=pending.length===1?1:1-slot}
+ meadowSound.play('step');displayPalette();
+}));
+function displayPalette(){
+ palette.forEach((b,j)=>pressed(b,pending.includes(swatches[j][0])));
+ $('picked').textContent=pending.length?say(pending):'Pick one or two. Both can be true.';
+ $('swap').hidden=pending.length!==2;
+ $('changeHint').textContent=pending.length===2?'Next pick replaces “'+pending[slot]+'”. Tap a choice to remove it.':'Your first feeling sets the pose. The kind of note is optional.';
+ drawFigure(current,pending);
+}
+function showTopic(){
+ kinds.forEach((b,j)=>pressed(b,kind===j));
+ const sample=topics[kind??0];
+ $('question').textContent=sample.prompt;
+ $('beginnings').replaceChildren();
+ for(const start of [...sample.starts,'I also feel ']){
+  const btn=action(start.trim()+'…',()=>{
+   const value=pencil.value+(pencil.value?'\n':'')+start;
+   if(value.length>160){$('copyStatus').textContent='That beginning won’t fit. Try a shorter draft.';return}
+   pencil.value=value;$('copyStatus').textContent='';
+   pencil.focus();pencil.setSelectionRange(value.length,value.length);
+  });
+  $('beginnings').append(btn);
+ }
+}
+function pane(writing){
+ $('chooseTitle').textContent=writing?'Find words':'Mixed feelings';
+ $('mixChoices').hidden=$('mixTools').hidden=writing;
+ $('mixDraft').hidden=$('draftTools').hidden=!writing;
+ $('copyStatus').textContent='';scroller.scrollTop=0;
+ if(modal.open)modal.querySelector('.mixClose').focus({preventScroll:true});
+}
+function openEditor(i,writing){
+ if(current!==i||!permitted())return;
+ if(!resume){pending=[...(drafts[i].mood==null?room.latest[i]?.mix:drafts[i].mix)||[]];kind=drafts[i].topic??null}
+ resume=false;slot=pending.length?1:0;
+ displayPalette();showTopic();pane(writing);modal.showModal();scroller.scrollTop=0;
+}
+function applyChoices(){
+ const i=current,d=drafts[i];
+ d.mix=pending.slice();d.topic=kind;d.mood=emotions[pending[0]]?.pose??(room.latest[i]?.mix?.length?0:d.mood);
+ forms[i].querySelector('.hint').textContent='';
+ modal.close();refresh(i);
+}
+modal.querySelector('.mixClose').onclick=()=>modal.close();
+$('light').prepend(icon(firefly));
+$('light').onclick=()=>pane(true);
+$('toMix').onclick=()=>pane(false);
+$('swap').onclick=()=>{pending.reverse();slot=1-slot;meadowSound.play('step');displayPalette()};
+$('clear').onclick=()=>{pending=[];slot=0;kind=null;displayPalette();showTopic()};
+$('done').onclick=()=>{if(permitted())applyChoices()};
+pencil.oninput=()=>{$('copyStatus').textContent=''};
+$('erase').onclick=()=>{pencil.value='';$('copyStatus').textContent='';pencil.focus()};
+$('copy').onclick=()=>{
+ if(!permitted())return;
+ const field=forms[current].elements.words;
+ const text=pencil.value.trim().replace(/[\r\n]+/g,' ');
+ if(!text){$('copyStatus').textContent='Write something here first.';pencil.focus();return}
+ const value=field.value+(field.value.trim()?' ':'')+text;
+ if(value.length>field.maxLength){
+  $('copyStatus').textContent='That’s '+(value.length-field.maxLength)+' characters too long. Both drafts are unchanged.';return;
+ }
+ field.value=value;pencil.value='';applyChoices();field.focus();
+};
+function resetMix(){
+ if(modal.open)modal.close();
+ resume=false;pending=[];kind=null;slot=0;pencil.value='';
+ $('copyStatus').textContent='';$('picked').textContent='';
+ $('figure').getContext('2d').clearRect(0,0,118,112);
+ [...palette,...kinds].forEach(b=>pressed(b,false));
+ if(current!==null){drafts[current].mix=[];drafts[current].topic=null}
+ current=account;
+}
+function mountMix(form,i){
+ current=i;
+ const row=element('div',null,'mixRow');
+ const b=action('',()=>openEditor(i,false),'mixOpen');
+ const fb=action('Find words',()=>openEditor(i,true),'mixFind');
+ fb.prepend(icon(firefly));
+ for(const btn of [b,fb])btn.setAttribute('aria-haspopup','dialog');
+ row.append(b,fb);
+ form.querySelector('.label').after(row);
+ refreshMix(form,i);
+}
+function refreshMix(form,i){
+ if(current!==i)return;
+ const b=form.querySelector('.mixOpen'),d=drafts[i],paused=room.paused.some(Boolean);
+ if(!b)return;
+ if(paused&&modal.open){resume=true;modal.close()}
+ b.disabled=form.querySelector('.mixFind').disabled=paused;
+ const picks=paused?[]:d.mix||[],topic=paused?null:topics[d.topic];
+ b.replaceChildren();
+ if(topic)b.append(icon(tokens[d.topic]),element('span',topic.label));
+ for(const v of picks)b.append(icon(marks[emotions[v].icon]),element('span',v));
+ if(!topic&&!picks.length)b.append(icon(marks.pair),element('span','Mixed feelings'));
+ b.setAttribute('aria-label',['Mixed feelings',topic?.title,...picks].filter(Boolean).join(' · '));
+ b.classList.toggle('hasMix',!!topic||!!picks.length);
+}
+return {mountMix,refreshMix,resetMix,feelingFrame,drawFeelings};
+})();
+
+// The paired device controls its own subscription. Nothing runs on the
+// signed-in management page or asks for permission on page load.
+const bellDirect=location.origin===serviceURL;
+const bellScope=bellDirect?'/play':new URL('./',location.href).pathname;
+const bellWorker=bellDirect?'/play-bell.js':bellScope+'bell-sw.js';
+const bellSupported=()=>window.isSecureContext&&'Notification' in window&&'serviceWorker' in navigator&&'PushManager' in window;
+const bellIOS=()=>/iPad|iPhone|iPod/.test(navigator.userAgent)||navigator.platform==='MacIntel'&&navigator.maxTouchPoints>1;
+const bellStandalone=()=>navigator.standalone||matchMedia('(display-mode: standalone)').matches;
+function persistentLink(){
+ try{return !!phoneKey&&localStorage.getItem(storageKey)===phoneKey}catch{return false}
+}
+async function clearBrowserBell(){
+ if(!bellSupported())return;
+ try{
+  const reg=await navigator.serviceWorker.getRegistration(bellScope);
+  if(!reg||reg.scope!==new URL(bellScope,location.href).href)return;
+  const sub=await reg.pushManager.getSubscription();
+  await sub?.unsubscribe();
+  (await reg.getNotifications({tag:'meadow-note'})).forEach(n=>n.close());
+ }catch{}
+}
+async function subscribeBell(key,revision){
+ const permission=Notification.permission==='granted'?'granted':await Notification.requestPermission();
+ if(permission!=='granted')throw new Error('Permission is off. Allow notifications in your device settings to try again.');
+ const {publicKey}=await phoneRequest('/public-key',{revision},key);
+ if(!publicKey)throw new Error('Push delivery is unavailable right now.');
+ const raw=Uint8Array.from(atob(publicKey.replaceAll('-','+').replaceAll('_','/')+'='),c=>c.charCodeAt(0));
+ await navigator.serviceWorker.register(bellWorker,{scope:bellScope,updateViaCache:'none'});
+ const ready=await Promise.race([navigator.serviceWorker.ready,new Promise((_,no)=>setTimeout(()=>no(Error('Please reopen the app and try again.')),10000))]);
+ if(ready.scope!==new URL(bellScope,location.href).href||key!==phoneKey||locked)throw Error('Check your phone link and try again.');
+ let sub=await ready.pushManager.getSubscription();
+ const old=sub?.options?.applicationServerKey;
+ if(old&&(old.byteLength!==raw.length||new Uint8Array(old).some((n,i)=>n!==raw[i]))){
+  await sub.unsubscribe();sub=null;
+ }
+ if(!sub)sub=await ready.pushManager.subscribe({userVisibleOnly:true,applicationServerKey:raw});
+ return sub.endpoint;
+}
+function notificationPanel(box,s){
+ const panel=element('section',null,'bell');
+ panel.id='notifications';panel.setAttribute('aria-label','Notifications on this phone');
+ const enabled=!!s.alerts?.enabled,sleeping=s.alerts?.sleepUntil>Date.now();
+ const status=element('p',null,'bellStatus');status.setAttribute('role','status');
+ const blocked=isGrumpy(room,account)||room.paused[account]==='space';
+ const description=sleeping?'Sleeping until '+stampTime(s.alerts.sleepUntil):blocked?'Quiet while Grumpy or needing space':room.paused[account]==='important'?'Important messages only':'On for new notes and invitations';
+ const help=bellIOS()&&!bellStandalone()?'On iPhone, add this page to your Home Screen, then open the icon and pair there.':!bellSupported()?'Use a browser with Web Push to get alerts.':!persistentLink()?'Notifications need a remembered phone link.':Notification.permission==='denied'?'Allow notifications in this device’s settings first.':'';
+ const label=element('h3','Notifications · '+(enabled?'On':'Off'));
+ const commands=element('div',null,'commands');
+ const button=(words,mode,primary=false)=>{
+  const b=action(words,()=>changeBell(mode),primary?'send':'secondary');b.dataset.bell=mode;commands.append(b);
+ };
+ const onDevice=bellSupported()&&Notification.permission==='granted';
+ const info=element('p',help||(enabled?(onDevice?description:'Re-enable alerts to receive them on this device.'):'Get a quiet reminder when a note arrives.'));
+ panel.append(label,info,element('p','“A little note is waiting in the meadow.”','bellExample'));
+ if(!help&&(!enabled||!onDevice))button('Turn on notifications','on',true);
+ if(enabled){
+  if(!help&&onDevice){
+   if(!blocked&&room.paused[account]!=='important'&&!sleeping)button('Test this phone','test',true);
+   button(sleeping?'Wake up':'Sleep until 8 am',sleeping?'wake':'sleep');
+  }
+  button('Turn off','off');
+ }
+ panel.append(commands,status);
+ box.append(panel);
+ async function changeBell(mode){
+  if(sending||locked||!panel.isConnected)return;
+  sending=true;sequence++;clearTimeout(timer);commands.inert=true;
+  const key=phoneKey,revision=connection.revision;
+  status.textContent=mode==='test'?'Sending a test to this phone…':'Updating…';
+  let resultMessage='';
+  try{
+   if(mode==='test'){
+    await phoneRequest('/test',{revision},key);
+    resultMessage='Test accepted. Check this phone’s notifications.';
+   }else{
+    const body={mode,revision};
+    if(mode==='on')body.endpoint=await subscribeBell(key,revision);
+    if(mode==='sleep'||mode==='wake'){
+     const next=new Date();next.setHours(8,0,0,0);
+     if(next.getTime()<=Date.now())next.setDate(next.getDate()+1);
+     body.mode='sleep';body.sleepUntil=mode==='wake'?0:next.getTime();
+    }
+    if(key!==phoneKey||locked)return;
+    const updated=await phoneRequest('/alerts',body,key);
+    if(mode==='off')await clearBrowserBell();
+    if(key!==phoneKey||locked)return;
+    apply(updated);
+    if($('settings').open)settings();
+   }
+  }catch(e){
+   resultMessage=e.status||e.name==='Error'?e.message:'Couldn’t update alerts. Check browser permissions and try again.';
+  }finally{
+   sending=false;commands.inert=false;
+   if(!locked&&key===phoneKey){
+    const out=$('notifications')?.querySelector('.bellStatus');if(out)out.textContent=resultMessage;
+    later(100);
+   }
+  }
+ }
+}
+if(pagesClient&&'serviceWorker' in navigator)navigator.serviceWorker.addEventListener('message',e=>{
+ if(e.data?.type==='open-meadow'&&!locked&&!sending)sync();
+});
+
 const forms=[],drafts=[{},{}];
 let room=emptyRoom(),account=null,connection=null,sending=false,locked=false,timer,sequence=0,unconfirmed=null;
 function element(tag,text,cls){
@@ -873,7 +1610,7 @@ function makeForm(i){
  const m=form.elements.mood;
  m.setAttribute('aria-label',who+'’s feeling');
  feelings.forEach((label,j)=>m.add(new Option(label,String(j))));
- m.onchange=()=>{d.mood=+m.value;form.querySelector('.hint').textContent='';meadowSound.play('step')};
+ m.onchange=()=>{const v=+m.value;resetMix();d.mood=v;refresh(i);form.querySelector('.hint').textContent='';meadowSound.play('step')};
  const text=form.elements.words;
  text.setAttribute('aria-label','Write to '+other);
  text.oninput=()=>{form.querySelector('.hint').textContent=''};
@@ -894,7 +1631,7 @@ function makeForm(i){
   const type=d.wish===5&&d.important?'important':d.wish!=null?'wish':room.paused[1-i]==='important'?'urgent':'note';
   submit(i,type);
  };
- $('panels').append(form);
+ $('panels').append(form);mountMix(form,i);
 }
 function refresh(i){
  const form=forms[i],d=drafts[i],who=names[i],other=names[1-i];
@@ -911,6 +1648,13 @@ function refresh(i){
   d.urgent=urgent;
  }
  form.elements.mood.value=String(blocked||sleep?room.moods[i]:d.mood??room.moods[i]);
+ const shownMix=sleep||blocked||d.mood==null?room.latest[i]?.mix:d.mix;
+ const moods=form.elements.mood;
+ moods.querySelector('[data-mixed]')?.remove();
+ if(shownMix?.length){
+  const summary=new Option(shownMix.length===2?'Mixed':shownMix[0],'mixed',false,true);
+  summary.disabled=true;summary.dataset.mixed='1';moods.add(summary);moods.value='mixed';
+ }
  form.elements.mood.disabled=Boolean(sleep||blocked);
  text.disabled=!!sleep||blocked==='space'||(!!blocked&&selected===5);
  text.placeholder=sleep||blocked==='space'?'Room to breathe…':blocked?'Important message…':'Write to '+other+'…';
@@ -942,28 +1686,34 @@ function refresh(i){
  }else if(room.joined){
   bar.append(['Sharing a hug','Sitting quietly','Ready for a call','Sharing a laugh',room.joined.i===i?other+' is listening.':'You’re listening.'][room.joined.wish],action('End',()=>submit(i,'end')));
  }else bar.textContent='Pick a wish or just write.';
+ refreshMix(form,i);
+}
+function moodDescription(e){
+ if(e.type==='distance')return 'Distance';
+ return e.mix?.length?e.mix.join(' + '):feelings[e.mood];
 }
 function showBubble(i){
  const b=$('b'+i),e=room.latest[i],m=room.moods[i],request=room.request;
- b.replaceChildren(element('small',names[i]+(e?' · '+feelings[m]:'')));
+ b.replaceChildren(element('small',names[i]+(e?' · '+moodDescription(e):'')));
  if(!e){b.append(element('strong',i?'One little potato.':'One sleepy horse.'));return}
  const line=kindLine(e);
  const pending=request?.i===i&&e.type==='note'?wishes[request.wish].ask:'';
- const phrase=line||pending;
+ const phrase=line||pending||noteTitles[e.topic]||'';
  if(phrase)b.append(element('strong',phrase));
- if(e.words||!phrase)b.append(element('span',e.words||moodLine(m),phrase?'':'solo'));
- b.title=[names[i],feelings[m],phrase,e.words].filter(Boolean).join(' · ');
+ if(e.words||!phrase)b.append(element('span',e.words||(e.mix?.length?e.mix.join(' + '):moodLine(m)),phrase?'':'solo'));
+ b.title=[names[i],moodDescription(e),noteTitles[e.topic],phrase,e.words].filter(Boolean).join(' · ');
 }
 function conversation(){
  const log=$('log');log.replaceChildren();
  if(!room.log.length)log.append(element('p','There’s room here for your first words.'));
  room.log.forEach(e=>{
   const note=element('article',null,e.i?'other':'');
-  note.append(element('small',names[e.i]+' · '+feelings[e.mood]));
+  note.append(element('small',names[e.i]+' · '+moodDescription(e)));
   if(e.time)note.append(element('time',new Date(e.time).toLocaleString(undefined,{month:'short',day:'numeric',hour:'2-digit',minute:'2-digit'})));
+  if(noteTitles[e.topic])note.append(element('strong',noteTitles[e.topic]));
   if(kindLine(e))note.append(element('strong',kindLine(e)));
   if(e.words)note.append(element('p',e.words));
-  if(e.type==='note'&&!e.words)note.append(element('p',moodLine(e.mood)));
+  if(e.type==='note'&&!e.words&&!e.mix?.length)note.append(element('p',moodLine(e.mood)));
   log.append(note);
  });
  log.scrollTop=log.scrollHeight;
@@ -984,7 +1734,7 @@ function update(s,reset=false){
   if(room.paused[1-i]&&drafts[i].wish!==5)drafts[i].wish=null;
   refresh(i);
  }
- setStage(s);
+ setStage(s);updateDistance(s,account);
  if($('book').open)conversation();
 }
 $('history').onclick=readMessages;
@@ -1015,7 +1765,7 @@ function welcome(title,message,buttons=[]){
  $('welcome').hidden=false;
 }
 function forget(){
- locked=true;sequence++;clearTimeout(timer);account=null;connection=null;unconfirmed=null;
+ resetMix();locked=true;sequence++;clearTimeout(timer);account=null;connection=null;unconfirmed=null;
  for(const d of drafts)for(const key of Object.keys(d))delete d[key];
  for(const d of [$('book'),$('settings')])if(d.open)d.close();
  $('panels').replaceChildren();forms.length=0;
@@ -1023,7 +1773,7 @@ function forget(){
  $('mode').textContent='Session ended';
  $('log').replaceChildren();$('setup').replaceChildren();
  $('subtitle').textContent='One meadow, two voices';
- room=emptyRoom();setStage(room);
+ room=emptyRoom();setStage(room);updateDistance(room,null);
  for(const i of [0,1]){showBubble(i);$('b'+i).title='';$('b'+i).disabled=true}
  lastCode=null;
  if(pagesClient){$('welcome').hidden=true;return}
@@ -1085,7 +1835,7 @@ function apply(data){
   if(data.kind==='pending')welcome('A little knock at the gate.','Jérémie can now approve your account. You can come back later.',[button('Cancel request','/cancel')]);
   return;
  }
- const first=account===null;
+ const first=account===null,sceneChanged=data.room&&data.room.rev!==room.rev;
  if(first){
   account=data.role;makeForm(account);
   $('subtitle').textContent='Here as '+names[account];
@@ -1099,7 +1849,7 @@ function apply(data){
   const incoming=!first&&data.room.rev>room.rev&&data.room.latest[1-account]?.id>room.rev;
   if(unconfirmed&&data.room.log.some(e=>e.uid===unconfirmed.uid&&e.i===account))finishSend();
   update(data.room,first);
-  if(incoming&&!$('book').open&&!room.paused[account]){
+  if(incoming&&!$('book').open&&canRing(room,account,room.latest[1-account],data.alerts?.sleepUntil)){
    $('history').dataset.new='yes';
    meadowSound.play('card');
   }
@@ -1107,7 +1857,7 @@ function apply(data){
  $('mode').textContent=data.paired?'Linked · '+names[account]:data.guest?'Pairing request':'Only you so far';
  $('pairing').textContent=pagesClient?'Our meadow':!data.paired&&data.guest?'Review account':'Pair phones';
  $('pairing').classList.toggle('notify',!data.paired&&!!data.guest);
- if($('settings').open&&(before?.paired!==data.paired||before?.guest!==data.guest||JSON.stringify(before?.devices)!==JSON.stringify(data.devices)))settings();
+ if($('settings').open&&(before?.paired!==data.paired||before?.guest!==data.guest||JSON.stringify(before?.devices)!==JSON.stringify(data.devices)||JSON.stringify(before?.alerts)!==JSON.stringify(data.alerts)||pagesClient&&sceneChanged))settings();
  if(showSetup){showSetup=false;$('pairing').click()}
 }
 function later(ms){
@@ -1147,19 +1897,27 @@ async function manage(path){
 function finishSend(){
  const {event,quick}=unconfirmed;
  const d=drafts[account],form=forms[account],field=form.elements.words;
- if(!quick){
+ if(!quick&&event.type!=='urgent'&&!form.elements.mood.disabled){
+  resetMix();
   if(!form.elements.mood.disabled&&event.mood===d.mood)d.mood=null;
   if(d.wish===event.wish){d.wish=null;d.important=false}
   if(field.value===event.words)field.value='';
  }
+ if(event.type==='distance'||event.wish===5){d.wish=null;d.important=false}
+ if(event.type==='urgent'&&d.urgent&&field.value===event.words)field.value='';
  form.querySelector('.hint').textContent='';
  unconfirmed=null;
 }
-async function submit(i,type){
+async function submit(i,type,level){
  if(sending||locked||i!==account||!connection)return;
  const d=drafts[i],form=forms[i],field=form.elements.words,hint=form.querySelector('.hint');
- const quick=['yes','later','withdraw','end','open'].includes(type);
+ const quick=['yes','later','withdraw','end','open','distance'].includes(type);
+ if(type!=='distance')cancelDistance();
  const event={rev:room.rev,words:quick||field.disabled?'':field.value,mood:quick||form.elements.mood.disabled?room.moods[i]:d.mood??room.moods[i],type,wish:quick?null:d.wish};
+ if(type==='distance')event.level=level;
+ if(!quick&&type!=='urgent'&&!field.disabled){
+  event.mix=d.mix?.length?d.mix.slice():d.mood==null?(room.latest[i]?.mix||[]):[];event.topic=d.topic??null;
+ }
  if(!unconfirmed||JSON.stringify(event)!==JSON.stringify(unconfirmed.event))unconfirmed={uid:crypto.randomUUID(),event,quick};
  const payload={uid:unconfirmed.uid,event,role:i,revision:connection.revision};
  sequence++;sending=true;form.inert=true;hint.textContent='';$('mode').textContent='Sending…';
@@ -1168,10 +1926,12 @@ async function submit(i,type){
   if(locked)return;
   apply(data);
   if(!locked)meadowSound.play(type==='yes'?'flower':'card',room.joined?.wish??0);
+  return !locked;
  }catch(e){
   if(locked)return;
   if(e.status&&e.status<500){unconfirmed=null;hint.textContent=e.message}
   else hint.textContent='Delivery unconfirmed. Checking the meadow…';
+  return false;
  }finally{sending=false;form.inert=false;later(100)}
 }
 $('history').disabled=true;

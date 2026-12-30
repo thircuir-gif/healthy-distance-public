@@ -2,7 +2,7 @@
 <html lang="en" data-client="pages">
 <head>
 <meta charset="utf-8">
-<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha384-DXjQANtA/1pp5F3C74JoQCVVciZe4vGxQJ5FlExBvHU9aSWLkXpkHMljXijHF7nG'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data:; manifest-src 'self'; connect-src https://two-voices-meadow.jeremie.chatgpt.site; base-uri 'none'; form-action 'none'; object-src 'none'">
+<meta http-equiv="Content-Security-Policy" content="default-src 'none'; script-src 'sha384-yMa653PXAUzMeUDmwJ5GWDcdMiJj9/iKSM4pw66uKnswqfCa7xOak6W6uwQWDWbd'; style-src 'unsafe-inline'; font-src data:; img-src 'self' data:; manifest-src 'self'; worker-src 'self'; connect-src https://two-voices-meadow.jeremie.chatgpt.site; base-uri 'none'; form-action 'none'; object-src 'none'">
 <meta name="robots" content="noindex,nofollow">
 <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
 <meta name="theme-color" content="#93d4e4">
@@ -223,6 +223,173 @@ form[inert]{opacity:.85}
 #setup a{display:inline-block;padding:4px}
 html[data-client=pages] #welcome{width:min(95vw,480px)}
 html[data-client=pages] footer{min-height:30px}
+#distance{
+ width:min(var(--content),540px);margin:3px auto 7px;padding:1px 2px 0;
+ border:12px solid transparent;border-image:var(--border) 6 fill / 14px;
+ filter:drop-shadow(0 3px #40211545);image-rendering:pixelated;
+}
+.distanceTop{display:flex;align-items:baseline;justify-content:space-between;gap:3px 10px;flex-wrap:wrap;margin:0 6px 2px}
+.distanceTop h2{font-size:clamp(22px,2.9vh,28px)}
+.distanceTop p{font:normal clamp(18px,2.2vh,22px)/1 Jersey,monospace;color:#784039;white-space:pre-wrap}
+#scene.canDrag,.flowerTrack,.flowerTrack button{touch-action:pan-y pinch-zoom;user-select:none;-webkit-user-select:none}
+#scene.canDrag{cursor:grab}
+#scene.canDrag:active{cursor:grabbing}
+#poem{pointer-events:none}
+.flowerTrack{
+ position:relative;isolation:isolate;display:grid;grid-template-columns:repeat(6,minmax(0,1fr));
+ --bloom:clamp(26px,3.9vh,34px);margin-inline:-4px;
+}
+.flowerTrack::before{
+ content:'';position:absolute;left:8.33%;right:8.33%;top:calc(var(--bloom) / 2 + 1px);
+ height:3px;background:repeating-linear-gradient(90deg,#73904e 0 6px,transparent 6px 10px);z-index:-1;
+}
+.flowerTrack button{
+ min-height:44px;display:flex;flex-direction:column;align-items:center;justify-content:center;
+ font:normal clamp(17px,4.8vw,23px)/1 Jersey,monospace;padding:2px 0;border-radius:5px;
+}
+.flowerTrack canvas{display:block;width:var(--bloom);filter:drop-shadow(0 2px #aa6b4738)}
+.flowerTrack button:nth-child(5) span{transform:scaleX(.82)}
+.flowerTrack [aria-checked=true]{color:#95223c;background:#ffdcab;box-shadow:inset 0 0 0 2px #db7d55}
+.flowerTrack [aria-checked=true] canvas{transform:translateY(-1px) scale(1.08)}
+.flowerTrack button:disabled:not([aria-checked=true]){opacity:.54}
+.distanceChoice{
+ display:flex;justify-content:space-between;align-items:center;gap:5px 8px;
+ padding:5px 4px 1px;margin-top:4px;border-top:2px dashed #d8a268;
+}
+.distanceChoice p{font:normal 22px/1.02 Jersey,monospace;text-wrap:pretty}
+.distanceChoice div{display:flex;align-items:center;justify-content:center;gap:12px;flex:none}
+.distanceChoice button{min-height:40px}
+.distanceChoice .send{font-size:24px;border-width:8px;border-image-width:11px}
+.undoDistance{font:normal 22px/1 Jersey,monospace;text-decoration:underline;text-underline-offset:3px}
+@media(max-width:760px){
+ #distance{width:min(var(--content),480px);padding:0;border-image-width:13px;margin-bottom:4px}
+ .distanceTop{margin:0 3px 2px}
+ .distanceTop h2{font-size:22px}
+ .distanceTop p{font-size:18px}
+ .flowerTrack{--bloom:26px}
+ .distanceChoice{flex-wrap:wrap;justify-content:center;text-align:center}
+ .distanceChoice p{font-size:21px}
+}
+@media(max-width:390px){
+ .flowerTrack button{font-size:max(15px,4.5vw)}
+ .distanceTop p{font-size:17px}
+}
+@media(hover:hover){
+ .flowerTrack button:hover:enabled canvas{transform:translateY(-1px) scale(1.1)}
+}
+/* A narrow line in the existing form. The editor has its own scroll area. */
+.mixRow,.mixRow button,.mixActions,.mixLink,#mixPreview,#kinds button,#palette button{display:flex;align-items:center}
+.mixRow,.mixActions{justify-content:space-between;gap:6px}
+.mixRow button,.mixLink{font:normal clamp(21px,2.7svh,26px)/1 Jersey,monospace;gap:4px;justify-content:center;min-height:36px;color:#754639}
+.mixRow button{border-radius:5px;padding:1px 5px 3px}
+.mixRow .mixOpen{background:#ffeac1;box-shadow:inset 0 -3px #f4cb92;flex-wrap:wrap;gap:0 4px;flex:1}
+.mixRow .hasMix{background:#e8edb7;box-shadow:inset 0 -3px #cbd58a;color:var(--ink)}
+.mixOpen canvas{width:1em}
+.mixOpen span+canvas{margin-left:4px}
+.mixRow .mixFind,.mixLink{text-decoration:underline;text-underline-offset:3px}
+.mixRow .mixFind{flex-shrink:0}
+.mixRow button:disabled{opacity:.52}
+.mixFind canvas,#light canvas{width:1.28em}
+#moods{background:transparent;color:var(--ink);width:min(96vw,525px);max-width:98vw;max-height:94vh;max-height:94dvh;padding:5px 9px 7px;overflow:hidden}
+#moods[open]{display:flex;flex-direction:column;gap:5px}
+#moods::backdrop{background:#26213894}
+#moods .booktop{padding:0 0 4px}
+#moods h2{font-size:clamp(29px,4.3svh,38px)}
+.mixClose{font:34px/.9 Pixel,monospace;width:41px;height:40px}
+.mixBody{overflow:auto;overscroll-behavior:contain;padding:2px 4px 5px;min-height:0}
+#moods button:focus-visible,#pencil:focus-visible{outline:2px solid #185780;outline-offset:1px}
+#kinds,#palette{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:4px}
+#kinds{border-bottom:2px dashed #d3925c;padding-bottom:7px}
+#kinds button,#palette button{border-radius:5px;min-height:41px;font:normal 23px/1 Jersey,monospace;padding:3px 4px 5px 7px;gap:4px}
+#kinds button{justify-content:center;flex-direction:column;gap:0;font-size:21px;padding:1px 0 3px}
+#palette button{background:#ffeac1}
+#kinds canvas{width:27px}
+#palette canvas{width:22px}
+#palette button[aria-pressed=true],#kinds button[aria-pressed=true]{color:#712337;background:#ffcf9c;box-shadow:inset 0 0 0 2px #e27957}
+#mixPreview{gap:12px;min-height:83px;margin-block:4px 6px}
+#figure{width:88px;flex-shrink:0}
+#picked,#question{font:normal clamp(22px,3.2svh,29px)/1.02 Jersey,monospace;text-wrap:pretty}
+#swap{min-height:32px;font-size:21px}
+#question{margin:12px 0}
+#beginnings{display:grid;gap:6px;margin-bottom:12px}
+#beginnings button{text-align:left;border:2px solid #aa6951;background:#ffe8b6;box-shadow:inset 0 -3px #f4c283;border-radius:6px;min-height:40px;padding:5px 10px 7px}
+#pencil{display:block;color:var(--ink);font:17px/1.2 Pixel,monospace;width:100%;background:#fffdf0;border:2px solid #af7351;box-shadow:inset 0 3px #edcfac;border-radius:5px;resize:vertical;padding:9px 10px 7px;min-height:65px}
+#pencil::placeholder{color:#886451;opacity:1}
+.mixFine{font-size:15px;line-height:1.2;color:#754639;margin-top:8px}
+#changeHint{min-height:2.4em}
+#copyStatus{color:#912843;font-size:16px;margin-top:6px}
+#copyStatus:empty{display:none}
+.mixActions{padding-inline:3px}
+.mixActions .send{font-size:27px;min-height:46px;padding:0 .32em .1em}
+@media(min-width:480px){
+ #kinds button{flex-direction:row;gap:3px}
+}
+@media(max-width:479px){
+ #moods{padding:3px 3px 5px}
+ #kinds,#palette{gap:4px 3px}
+ #palette button,#kinds button{font-size:clamp(17px,5.1vw,22px);padding-inline:1px;justify-content:center}
+ #palette button{gap:2px;min-height:40px}
+ #palette canvas{width:clamp(14px,4.4vw,20px)}
+ #palette button:nth-child(21){font-size:min(4.44vw,20px)}
+ #mixPreview{gap:8px;min-height:76px}
+ #figure{width:min(21vw,84px)}
+ #beginnings button{font-size:16px}
+ .mixActions .send{font-size:clamp(21px,6.6vw,26px)}
+ .mixRow button,.mixLink{font-size:clamp(19px,5.6vw,23px)}
+ .mixRow .hasMix{font-size:20px}
+ .mixRow .hasMix:has(span:nth-of-type(3)){display:grid;grid-template-columns:20px auto 20px auto;font-size:17px;text-align:left;gap:1px 4px}
+ .mixRow .hasMix:has(span:nth-of-type(3)) span:first-of-type{grid-column:span 3}
+ .mixOpen span+canvas{margin-left:0}
+}
+@media(max-height:760px){
+ #moods{max-height:97dvh}
+ #moods .booktop{padding-bottom:0}
+ #moods[open]{gap:3px}
+ #palette button{min-height:36px}
+ #mixPreview{min-height:62px;margin-block:3px}
+ #figure{width:65px}
+ #picked{font-size:21px}
+ #changeHint{font-size:14px}
+ .mixRow button{min-height:32px}
+}
+@media(max-width:360px){
+ .mixRow button,.mixLink{font-size:18px}
+ .mixRow .hasMix:has(span:nth-of-type(3)){font-size:15px;grid-template-columns:15px auto 15px auto;gap:1px 2px}
+ #picked{font-size:19px}
+ #swap{font-size:18px}
+ #changeHint{font-size:13px}
+}
+.bell{display:grid;justify-items:center;gap:8px;padding:8px 0 15px;border-bottom:2px dashed #c78752;margin-bottom:12px}
+.bell h3{margin:0;font:normal 28px/1 Jersey,monospace}
+.bell .bellExample{color:#694232;background:#ffe8b4;border:2px solid #cf9063;border-radius:6px;padding:8px 12px}
+.bell p{line-height:1.2;font-size:16px;text-wrap:pretty}
+.bell .commands{gap:6px 12px}
+.bell .secondary{min-height:36px}
+.bell .bellStatus{color:#813833}
+.bell .bellStatus:empty,.bell .commands:empty{display:none}
+#settings .bell p{margin:0}
+#notifications{padding-top:14px}
+#notifications .commands{margin-top:5px}
+#settings .bell .bellExample{font-size:16px}
+#setup .bell .secondary{padding:3px}
+@media(max-width:760px) and (min-height:741px){
+ :root{--sky:clamp(99px,12.3svh,135px);--scene:min(47vw,21svh,245px);--speech:clamp(106px,13svh,138px)}
+ header{gap:8px}
+ body.single form{gap:5px;padding-block:4px}
+ body.single footer{margin-block:12px 6px;gap:8px 13px}
+ body.single footer span{width:auto}
+}
+@media(max-width:760px){
+ #setup .bell .secondary{font-size:16px}
+ .bubble small{white-space:normal;overflow-wrap:anywhere;line-height:1.05}
+ #settings p{margin:9px 0}
+}
+@media(min-width:761px) and (max-height:950px){
+ :root{--sky:clamp(108px,14vh,135px);--scene:min(29.16vw,25vh,270px);--speech:clamp(101px,12.5vh,126px)}
+ header{gap:7px}
+ h1{font-size:min(8vw,8.25vh,85px)}
+ body.single form{gap:5px;padding-block:4px}
+}
 </style>
 <!--
 Copyright 2023 The Soft Type Project Authors (https://github.com/scfried/soft-type-jersey)
@@ -434,6 +601,7 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   <canvas id="scene" width="480" height="140" role="img"></canvas>
   <p id="poem"></p>
  </div>
+ <section id="distance" hidden></section>
  <div id="welcome" class="paper">
   <h2 id="greeter">Opening the meadow…</h2>
   <p id="instructions" role="status"></p>
@@ -467,6 +635,6 @@ OTHER DEALINGS IN THE FONT SOFTWARE.
   <div class="hint" role="status"></div>
  </form>
 </template>
-<script integrity="sha384-DXjQANtA/1pp5F3C74JoQCVVciZe4vGxQJ5FlExBvHU9aSWLkXpkHMljXijHF7nG" src="./meadow.js?v=c984632678db"></script>
+<script integrity="sha384-yMa653PXAUzMeUDmwJ5GWDcdMiJj9/iKSM4pw66uKnswqfCa7xOak6W6uwQWDWbd" src="./meadow.js?v=dba75209b6a5"></script>
 </body>
 </html>
